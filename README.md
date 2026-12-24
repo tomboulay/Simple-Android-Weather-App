@@ -16,10 +16,11 @@ OpenWeather's free 5 day / 3 hour forecast for the last day.
 
 **Radar screen**, showing current radar (left) and the forecast (right):
 
-<img src="docs/radar-now.png" width="300" alt="Radar screen with current rain in blue and snow in pink"> <img src="docs/radar-forecast.png" width="300" alt="Radar screen with a forecast of rain, snow and ice">
+<img src="docs/radar-now.png" width="300" alt="Radar screen: map of the Boston area with light rain in blue"> <img src="docs/radar-forecast.png" width="300" alt="Radar screen: forecast of rain moving in from the west">
 
 These are browser renderings, not phone screenshots, so details such as fonts can differ. The widget
-shows made-up weather. The radar has no map behind it because no CARTO key was set.
+shows made-up weather. The radar shows real data for the app's default location, with a CARTO key
+set for the map behind it.
 
 ## Install and set up
 
