@@ -159,3 +159,10 @@ of Iowa State University. Map © [OpenStreetMap](https://www.openstreetmap.org/c
 contributors, © [CARTO](https://carto.com/attributions). The radar page uses
 [Leaflet](https://leafletjs.com/), under the BSD 2-Clause license in
 `weather-widget/app/src/main/assets/leaflet/LICENSE`.
+
+## License
+
+The code is under the [MIT License](LICENSE), except for the bundled copy of Leaflet, which has its own
+license (see Credits). The weather, radar and map services have their own terms, which apply to anyone
+using the app or building on it. The map images in this README include material from OpenStreetMap and
+CARTO, which the MIT License doesn't cover.
