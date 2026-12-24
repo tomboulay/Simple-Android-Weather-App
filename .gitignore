@@ -1,0 +1,20 @@
+# Built APKs. Ones made with --embed-keys, or before keys moved into the app, contain API keys
+dist/
+*.apk
+*.aab
+
+# Gradle, Kotlin and Android Studio
+build/
+.gradle/
+.kotlin/
+.idea/
+*.iml
+local.properties
+captures/
+
+# Keys and secrets
+*.jks
+*.keystore
+.env
+
+.DS_Store

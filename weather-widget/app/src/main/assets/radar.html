@@ -1,0 +1,547 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+  <!-- Leaflet 1.9.4, filled in by RadarActivity from assets/leaflet -->
+  <style>/*__LEAFLET_CSS__*/</style>
+  <script>/*__LEAFLET_JS__*/</script>
+  <style>
+    html, body { height: 100%; margin: 0; }
+    body { display: flex; flex-direction: column; }
+    #map { flex: 1; }
+    #timeline {
+      display: flex; align-items: center; gap: 8px; height: 56px; padding: 0 10px;
+      font: 12px sans-serif; color: #3C4043; background: #fff; border-top: 1px solid #DADCE0;
+    }
+    #timeline[hidden] { display: none; }
+    #timeline button {
+      min-width: 44px; height: 40px; border: 1px solid #BDC1C6; border-radius: 6px;
+      background: #fff; color: #3C4043; font: 13px sans-serif;
+    }
+    #timeline .track { position: relative; flex: 1; height: 44px; }
+    #timeline input { position: absolute; left: 0; top: 2px; width: 100%; height: 24px; margin: 0; accent-color: #3C4043; }
+    #timeline .labels span { position: absolute; bottom: 0; font-size: 10px; white-space: nowrap; }
+    .stamp.forecast { background: #3C4043; color: #fff; }   /* so a forecast can't be mistaken for radar */
+    .stamp {
+      background: rgba(255,255,255,0.85); padding: 4px 8px; border-radius: 6px;
+      font: 12px sans-serif; color: #3C4043; white-space: pre-line;
+    }
+    .note { max-width: 130px; }   /* leaves room for the legend beside it */
+    .legend { width: 170px; }
+    .legend .bar { height: 10px; border: 1px solid #BDC1C6; }
+    .legend .small { font-size: 10px; }
+    .legend .row { display: flex; align-items: center; margin-top: 5px; }
+    .legend .row span { width: 34px; }
+    .legend .row .bar { flex: 1; }
+    .legend .ends { display: flex; justify-content: space-between; margin: 2px 0 0 34px; font-size: 10px; }
+    .legend .ticks { position: relative; height: 27px; margin: 2px 1px 0; font-size: 10px; line-height: 13px; }
+    .legend .ticks span { position: absolute; transform: translateX(-50%); text-align: center; white-space: nowrap; }
+    .legend .ticks span:last-child { transform: translateX(-100%); text-align: right; }
+    .leaflet-control-layers { font: 12px sans-serif; color: #3C4043; }
+    .leaflet-control-layers label { padding: 4px 0; }
+    .leaflet-bottom.leaflet-left { bottom: 92px; }   /* clear of the app's Settings button */
+  </style>
+</head>
+<body>
+<div id="map"></div>
+<div id="timeline" hidden>
+  <button id="play" aria-label="Play">&#9654;</button>
+  <div class="track">
+    <input id="time" type="range" min="0" max="0" value="0" step="1" aria-label="Time">
+    <div class="labels"><span id="from"></span><span id="nowmark">Now</span><span id="to"></span></div>
+  </div>
+  <button id="now">Now</button>
+</div>
+<script>
+  const lat = __LAT__, lon = __LON__;
+  const owmKey = __OWM_KEY__, cartoKey = __CARTO_KEY__;
+
+  const map = L.map('map').setView([lat, lon], 8);
+
+  // Base map. With a wrong key, CARTO's tiles just say "API KEY REQUIRED".
+  if (cartoKey) {
+    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/light_all/{z}/{x}/{y}{r}.png?key={key}', {
+      key: encodeURIComponent(cartoKey),
+      subdomains: 'abcd',
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap contributors &copy; CARTO'
+    }).addTo(map);
+  } else {
+    const note = L.control({ position: 'bottomleft' });
+    note.onAdd = function () {
+      const div = L.DomUtil.create('div', 'stamp note');
+      div.textContent = 'To see the map here, add a CARTO key in Settings.';
+      return div;
+    };
+    note.addTo(map);
+  }
+
+  const LAYER_OPACITY = 0.85;
+
+  // ---- Colors for radar and radar forecast ----------------------------------------------
+  // Signal strength (dBZ) from light to heavy: blue for rain and pink for snow, as in the
+  // widget's chart. ICE is freezing rain and sleet, which only the forecast tells apart.
+  // Weaker signals than firstDbz mostly don't reach the ground and are left out.
+  // The colors stay distinct for color-blind people; check that again if you change them.
+  const RAIN = { firstDbz: 15, heavyDbz: 55, ramp: ['#78B4FF', '#4A94F5', '#1A66E8', '#0B42CC', '#0C22A0'] };
+  const SNOW = { firstDbz: 10, heavyDbz: 40, ramp: ['#FFB3C0', '#FA6E9A', '#E3246B', '#A81042', '#640A24'] };
+  const ICE = { firstDbz: 10, heavyDbz: 40, ramp: ['#A1E600', '#A1B200', '#998A00'] };
+
+  function hexToRgb(hex) {
+    const n = parseInt(hex.replace('#', ''), 16);
+    return [n >> 16, (n >> 8) & 255, n & 255];
+  }
+
+  /** This app's color for a signal strength; 'hidden' if it's too weak to show. */
+  function colorFor(type, dbz) {
+    if (dbz < type.firstDbz) return 'hidden';
+    const f = Math.min(1, (dbz - type.firstDbz) / (type.heavyDbz - type.firstDbz)) * (type.ramp.length - 1);
+    const k = Math.min(type.ramp.length - 2, Math.floor(f));
+    const a = hexToRgb(type.ramp[k]), b = hexToRgb(type.ramp[k + 1]);
+    return a.map(function (c, j) { return Math.round(c + (b[j] - c) * (f - k)); });
+  }
+
+  /**
+   * Makes a function that turns a source's tile color (as a number) into this app's color.
+   * scales: [type, dBZ of the first color, dBZ between colors, the source's colors].
+   * It returns null for a color that isn't within 2 steps of a listed one.
+   */
+  function recolorer(scales) {
+    const colors = new Map();
+    scales.forEach(function (s) {
+      s[3].split(' ').forEach(function (hex, i) {
+        colors.set(parseInt(hex, 16), colorFor(s[0], s[1] + i * s[2]));
+      });
+    });
+    return function (rgb) {
+      if (colors.has(rgb)) return colors.get(rgb);
+      let found = null;
+      colors.forEach(function (color, known) {
+        if (!found && color && [16, 8, 0].every(function (s) {
+          return Math.abs(((rgb >> s) & 255) - ((known >> s) & 255)) <= 2;
+        })) found = color;
+      });
+      colors.set(rgb, found);
+      return found;
+    };
+  }
+
+  // RainViewer: the solid colors of its "Universal Blue" scheme, from
+  // https://www.rainviewer.com/files/rainviewer_api_colors_table.csv
+  // Weaker echoes are see-through in its tiles.
+  const rainViewerColor = recolorer([
+    [RAIN, 15, 1,
+      '88ddee 6cd1eb 51c5e8 36bae5 1baee2 00a3e0 009ad5 0091ca 0088bf 007fb4 0077aa 0070a3 00699c ' +
+      '006295 005b8e 005588 005180 004e78 004a70 004768 ffee00 ffe000 ffd200 ffc500 ffb700 ffaa00 ' +
+      'ff9f00 ff9500 ff8b00 ff8100 ff4400 f23600 e62800 d91b00 cd0d00 c10000 a80000 8f0000 760000 ' +
+      '5d0000 ffaaff ff9fff ff95ff ff8bff ff81ff ff77ff ff6cff ff62ff ff58ff ff4eff ffffff ffffff ' +
+      'ffffff ffffff ffffff ffffff ffffff ffffff ffffff ffffff 00ff00'],
+    [SNOW, 10, 1,
+      'bfffff b8f8ff b2f2ff abebff a5e5ff 9fdfff 98d8ff 92d2ff 8bcbff 85c5ff 7fbfff 78b8ff 72b2ff ' +
+      '6babff 65a5ff 5f9fff 5b9bff 5898ff 5595ff 5292ff 4f8fff 4b8bff 4888ff 4585ff 4282ff 3f7fff ' +
+      '3b7bff 3878ff 3575ff 3272ff 2f6fff 2b6bff 2868ff 2565ff 2262ff 1f5fff 1b5bff 1858ff 1555ff ' +
+      '1252ff 0f4fff 0c4bff 0948ff 0645ff 0242ff 003fff 003bff 0038ff 0035ff 0032ff 002fff 002bff ' +
+      '0028ff 0025ff 0022ff 001fff 001bff 0018ff 0015ff 0012ff 000fff 000cff 0009ff 0006ff 0002ff ' +
+      '0000ff']
+  ]);
+
+  // HRRR: Iowa State's precipitation type colors, 22 for each type from 0 to 55 dBZ. From
+  // https://github.com/akrherz/iem/blob/main/scripts/hrrr/hrrr_ref2raster.py and its images' palette.
+  const hrrrColor = recolorer([
+    [RAIN, 0, 2.5,
+      'eef8ea e5f5e0 d6efd0 c7e9c0 b4e1ad a0d99b 8ace88 73c476 5ab769 40aa5d 319a50 ' +
+      '228a44 117b38 006c2c 005723 00441b ffe81a ffd710 ffc505 ffb700 ffab00 ffa000'],
+    [SNOW, 0, 2.5,
+      'b4dae6 99ccdd 81c0d5 66b3cc 4ea6c4 3399bb 1b8db3 0080aa 0073a2 006699 005a91 ' +
+      '004d88 003f7f 003377 00266e 001a66 8d003b b80b4e d81b6a e53592 df66b0 cd8bc2'],
+    [ICE, 0, 2.5,    // freezing rain
+      'ffeee6 fee6da fedecf fdd0bc fcc2aa fcb499 fca588 fc9576 fc8767 fb7858 fb694a ' +
+      'f7593f f24734 ec382b de2b25 d11e1f c4161c b61319 a81016 940b13 7c0510 67000d'],
+    [ICE, 0, 2.5,    // sleet (ice pellets)
+      'f8f6fa f3f1f7 eeecf4 e6e5f1 dedded d5d5e9 cacae3 bebfdd b4b4d7 a9a7cf 9e9ac8 ' +
+      '9390c3 8885be 7e79b8 7669af 6e58a7 66499f 5e3a98 552a90 4e1c8a 460d83 3f007d']
+  ]);
+
+  /**
+   * Recolors a tile in place. Real tiles have a few stray pixels in unlisted colors, which are
+   * left out. False if there are many, which means the source changed its colors.
+   */
+  function recolorTile(ctx, size, lookUp) {
+    const image = ctx.getImageData(0, 0, size, size), px = image.data;
+    let solid = 0, unknown = 0;
+    for (let i = 0; i < px.length; i += 4) {
+      if (px[i + 3] !== 255) { px[i + 3] = 0; continue; }
+      solid++;
+      const c = lookUp((px[i] << 16) | (px[i + 1] << 8) | px[i + 2]);
+      if (!c) unknown++;
+      if (!c || c === 'hidden') { px[i + 3] = 0; continue; }
+      px[i] = c[0]; px[i + 1] = c[1]; px[i + 2] = c[2];
+    }
+    if (unknown > 20 && unknown > solid / 100) return false;
+    ctx.putImageData(image, 0, 0);
+    return true;
+  }
+
+  // ---- Radar and forecast pictures ------------------------------------------------------
+  /** The map tiles for one moment. `failed` is set if any of them couldn't be shown. */
+  const Picture = L.GridLayer.extend({
+    createTile: function (coords, done) {
+      const layer = this, o = layer.options, canvas = document.createElement('canvas');
+      const size = canvas.width = canvas.height = o.tileSize;
+      function fail(message) { layer.failed = true; done(new Error(message), canvas); }
+
+      const img = new Image();
+      img.crossOrigin = 'anonymous';   // needed to read the pixels
+      img.onload = function () {
+        const ctx = canvas.getContext('2d', { willReadFrequently: true });
+        ctx.drawImage(img, 0, 0);
+        if (recolorTile(ctx, size, o.lookUp)) { done(null, canvas); return; }
+        // Many unknown colors, so the legend would be wrong: show nothing rather than guess
+        ctx.clearRect(0, 0, size, size);
+        fail('Unknown colors in tile');
+      };
+      img.onerror = function () { fail('Tile failed to load'); };
+      img.src = o.tileUrl(coords);
+      return canvas;
+    }
+  });
+
+  function getJson(url) {
+    return fetch(url, { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      return r.json();
+    });
+  }
+
+  /** Real radar from RainViewer (free, no key): the past 2 hours, every 10 minutes. */
+  function radarFrames() {
+    return getJson('https://api.rainviewer.com/public/weather-maps.json').then(function (d) {
+      return d.radar.past.map(function (f) {
+        return {
+          time: f.time * 1000,
+          forecast: false,
+          options: {
+            tileSize: 512,
+            minNativeZoom: 1,
+            maxNativeZoom: 8,    // RainViewer has nothing beyond its zoom 7; closer in, that's enlarged
+            lookUp: rainViewerColor,
+            // A 512-pixel tile covers the area of four normal ones, so it's one zoom level lower.
+            // 2 = color scheme, 0_1 = no smoothing (it would mix colors), separate snow colors.
+            tileUrl: function (c) {
+              return d.host + f.path + '/512/' + (c.z - 1) + '/' + c.x + '/' + c.y + '/2/0_1.png';
+            },
+            attribution: 'Radar &copy; <a href="https://www.rainviewer.com/">RainViewer</a>'
+          }
+        };
+      });
+    });
+  }
+
+  // The area HRRR's pictures cover: the US without Alaska and Hawaii
+  const HRRR_AREA = L.latLngBounds([23.2, -126], [50, -65]);
+  const HOUR = 60 * 60 * 1000;
+
+  /**
+   * Radar forecast from the US weather service's HRRR model, drawn by Iowa State University
+   * (free, no key): every full hour from now until its newest run ends, 18 hours after it started.
+   */
+  function forecastFrames() {
+    if (!HRRR_AREA.contains([lat, lon])) return Promise.resolve([]);
+    const iem = 'https://mesonet.agron.iastate.edu/';
+    // The last picture of a run is made last, so when it's there, the whole run is
+    return getJson(iem + 'data/gis/images/4326/hrrr/refp_1080.json').then(function (d) {
+      const start = Date.parse(d.model_init_utc);
+      const run = d.model_init_utc.replace(/\D/g, '').slice(0, 12);   // YYYYMMDDHHMM
+      const frames = [];
+      for (let hour = 1; hour <= 18; hour++) {
+        const time = start + hour * HOUR;
+        if (time <= Date.now()) continue;
+        const minutes = String(hour * 60).padStart(4, '0');
+        frames.push({
+          time: time,
+          forecast: true,
+          options: {
+            tileSize: 256,
+            maxNativeZoom: 8,    // HRRR's squares are 3 km wide, so there's no more detail closer in
+            bounds: HRRR_AREA,
+            lookUp: hrrrColor,
+            tileUrl: function (c) {
+              return iem + 'cache/tile.py/1.0.0/hrrr::REFP-F' + minutes + '-' + run + '/' +
+                c.z + '/' + c.x + '/' + c.y + '.png';
+            },
+            attribution: 'Forecast: NOAA HRRR, <a href="https://mesonet.agron.iastate.edu/">Iowa State University</a>'
+          }
+        });
+      }
+      return frames;
+    });
+  }
+
+  // ---- Timeline ---------------------------------------------------------------------------
+  const el = function (id) { return document.getElementById(id); };
+  const radar = L.layerGroup();
+  let frames = [], nowIndex = 0, selected = 0;
+  let shown = null, pending = null;    // the picture on the map, and the one still loading
+  let playing = false, timer = null, problems = '';
+
+  function frameName(f) {
+    const sameDay = new Date(f.time).toDateString() === new Date().toDateString();
+    const day = sameDay ? '' : new Date(f.time).toLocaleDateString([], { weekday: 'short' }) + ' ';
+    return (f.forecast ? 'Forecast ' : 'Radar ') + day + clock(f.time);
+  }
+
+  function describeFrame() {
+    const f = frames[selected];
+    if (!f) { radar.status = problems || 'Loading…'; radar.forecast = false; showStatus(); return; }
+    let text = frameName(f);
+    if (pending) text += ' · loading';
+    else if (shown && shown.failed) text += ' · unavailable';
+    radar.status = problems ? text + '\n' + problems : text;
+    radar.forecast = f.forecast;
+    el('time').setAttribute('aria-valuetext', text);
+    showStatus();
+  }
+
+  /** Loads the selected picture out of sight, then swaps it in, so the map doesn't flicker. */
+  function loadSelected() {
+    clearTimeout(timer);
+    if (pending) { radar.removeLayer(pending); pending = null; }
+    const f = frames[selected];
+    if (!f) {    // both sources failed: don't leave an old picture up
+      if (shown) { radar.removeLayer(shown); shown = null; }
+      describeFrame();
+      return;
+    }
+
+    const next = new Picture(Object.assign({ opacity: 0, zIndex: 5, maxZoom: 19 }, f.options));
+    pending = next;
+    function ready() {
+      if (pending !== next) return;    // another time was picked meanwhile
+      pending = null;
+      if (shown) radar.removeLayer(shown);
+      shown = next;
+      next.setOpacity(LAYER_OPACITY);
+      describeFrame();
+      if (playing) timer = setTimeout(playNext, selected === frames.length - 1 ? 1500 : 600);
+    }
+    next.once('load', ready);
+    radar.addLayer(next);
+    describeFrame();
+    // Nothing to load, e.g. when looking at an area outside the forecast's
+    if (!next.isLoading()) ready();
+  }
+
+  function select(index, wait) {
+    selected = index;
+    el('time').value = index;
+    clearTimeout(timer);
+    if (pending) { radar.removeLayer(pending); pending = null; }
+    // While the slider is being dragged, only load where it stops
+    if (wait) { describeFrame(); timer = setTimeout(loadSelected, wait); } else loadSelected();
+  }
+
+  function setPlaying(on) {
+    playing = on;
+    el('play').innerHTML = on ? '&#10074;&#10074;' : '&#9654;';
+    el('play').setAttribute('aria-label', on ? 'Pause' : 'Play');
+  }
+  function playNext() { select((selected + 1) % frames.length); }
+
+  el('play').onclick = function () {
+    if (playing) { setPlaying(false); if (!pending) clearTimeout(timer); return; }
+    if (frames.length < 2) return;
+    setPlaying(true);
+    playNext();
+  };
+  el('now').onclick = function () { setPlaying(false); select(nowIndex); };
+  el('time').oninput = function () { setPlaying(false); select(Number(this.value), 150); };
+
+  /** Where a frame's thumb is on the slider, for the labels below it. */
+  function place(id, index, align) {
+    const share = frames.length > 1 ? index / (frames.length - 1) : 0;
+    el(id).style.left = 'calc(8px + ' + share + ' * (100% - 16px))';
+    el(id).style.transform = 'translateX(' + align + ')';
+  }
+
+  function setFrames(past, ahead) {
+    const old = frames[selected], wasNow = !old || selected === nowIndex;
+    frames = past.concat(ahead);
+    nowIndex = Math.max(0, past.length - 1);
+
+    // Stay at the same time after an update, or at "now" if it was there
+    let index = nowIndex;
+    if (!wasNow) frames.forEach(function (f, i) {
+      if (Math.abs(f.time - old.time) < Math.abs(frames[index].time - old.time)) index = i;
+    });
+
+    el('timeline').hidden = current !== radar || frames.length === 0;
+    el('time').max = Math.max(0, frames.length - 1);
+    if (frames.length) {
+      const hours = function (f) { return Math.round((f.time - Date.now()) / HOUR); };
+      el('from').textContent = past.length ? '\u2212' + -hours(past[0]) + ' h' : '';
+      el('to').textContent = ahead.length ? '+' + hours(ahead[ahead.length - 1]) + ' h' : '';
+      el('nowmark').hidden = !past.length;
+      place('from', 0, '-8px');
+      place('nowmark', nowIndex, ahead.length ? '-50%' : 'calc(-100% + 8px)');
+      place('to', frames.length - 1, 'calc(-100% + 8px)');
+    }
+    map.invalidateSize();
+    select(index);
+  }
+
+  let update = 0;
+  radar.refresh = function () {
+    const mine = ++update;
+    Promise.allSettled([radarFrames(), forecastFrames()]).then(function (results) {
+      if (mine !== update || current !== radar) return;
+      const past = results[0].value || [], ahead = results[1].value || [];
+      problems = [
+        past.length ? '' : 'Radar unavailable',
+        results[1].status === 'rejected' ? 'Forecast unavailable' : ''
+      ].filter(Boolean).join('\n');
+      setFrames(past, ahead);
+    });
+  };
+  /** Clears up when switching to the other layer. */
+  radar.stop = function () {
+    setPlaying(false);
+    clearTimeout(timer);
+    radar.clearLayers();
+    shown = pending = null;
+    frames = [];
+    selected = nowIndex = 0;
+    problems = '';
+    el('timeline').hidden = true;
+    map.invalidateSize();
+  };
+
+  // ---- OpenWeather layer ----------------------------------------------------------------
+  // Weather Maps 1.0, included in the free plan. From a weather model, so it also covers places
+  // without radar, but it doesn't tell rain and snow apart.
+  // {t} is a cache-buster so redraw() fetches fresh tiles.
+  const model = L.tileLayer(
+    'https://tile.openweathermap.org/map/precipitation_new/{z}/{x}/{y}.png?appid={key}&t={t}', {
+      key: encodeURIComponent(owmKey),
+      t: Date.now(),
+      opacity: LAYER_OPACITY,
+      maxZoom: 19,
+      maxNativeZoom: 18,
+      zIndex: 5,
+      attribution: 'Weather &copy; <a href="https://openweathermap.org/">OpenWeather</a>'
+    });
+  model.refresh = function () {
+    model.options.t = Date.now();
+    model.status = 'Updated ' + clock(Date.now());
+    model.redraw();
+    showStatus();
+  };
+
+  // ---- Legends --------------------------------------------------------------------------
+  // OpenWeather layer: colors are OpenWeather's default "Classic rain" scale, [mm, r, g, b, alpha], from
+  // https://openweathermap.org/map_legend. It's transparent up to 0.5 mm, and OpenWeather
+  // blends in a straight line between the values. The page gives no time period for the amounts.
+  const RAIN_STOPS = [
+    [0.5, 120, 120, 190, 0], [1, 110, 110, 205, 0.3], [10, 80, 80, 225, 0.7], [140, 20, 20, 255, 0.9]
+  ];
+  const RAIN_LAYER_OPACITY = 0.6;   // also from that page
+
+  function rainColor(mm) {
+    let i = 1;
+    while (i < RAIN_STOPS.length - 1 && mm > RAIN_STOPS[i][0]) i++;
+    const a = RAIN_STOPS[i - 1], b = RAIN_STOPS[i];
+    const f = Math.min(1, Math.max(0, (mm - a[0]) / (b[0] - a[0])));
+    const c = [1, 2, 3, 4].map(function (k) { return a[k] + (b[k] - a[k]) * f; });
+    const alpha = c[3] * RAIN_LAYER_OPACITY * LAYER_OPACITY;   // as strong as on the map
+    return 'rgba(' + c.slice(0, 3).map(Math.round).join(',') + ',' + alpha.toFixed(3) + ')';
+  }
+
+  function modelLegend() {
+    // Logarithmic, so light rain gets as much room as heavy rain
+    const min = RAIN_STOPS[0][0], max = RAIN_STOPS[RAIN_STOPS.length - 1][0];
+    const colors = [];
+    for (let i = 0; i <= 40; i++) colors.push(rainColor(min * Math.pow(max / min, i / 40)));
+    const ticks = [[1, '0.04'], [10, '0.4'], [50, '2'], [140, '5.5']].map(function (t) {
+      const left = 100 * Math.log(t[0] / min) / Math.log(max / min);
+      return '<span style="left:' + left.toFixed(1) + '%">' + t[0] + '<br>' + t[1] + '</span>';
+    }).join('');
+    return '<b>Precipitation</b> <span class="small">(mm, inches below)</span>' +
+      '<div class="bar" style="margin-top:5px;background:linear-gradient(to right,' + colors.join(',') + ')"></div>' +
+      '<div class="ticks">' + ticks + '</div>' +
+      '<div class="small">Rain and snow together. Under 0.5 mm isn\'t shown.</div>';
+  }
+
+  // Radar measures how strong the echo is, not an amount, so there are no mm here
+  function radarLegend() {
+    function row(name, type) {
+      return '<div class="row"><span>' + name + '</span><div class="bar"><div style="height:100%;opacity:' +
+        LAYER_OPACITY + ';background:linear-gradient(to right,' + type.ramp.join(',') + ')"></div></div></div>';
+    }
+    return '<b>Radar</b>' + row('Rain', RAIN) + row('Snow', SNOW) + row('Ice', ICE) +
+      '<div class="ends"><span>Light</span><span>Heavy</span></div>' +
+      '<div class="small">Ice: freezing rain or sleet, in the forecast only.</div>';
+  }
+
+  const legend = L.control({ position: 'bottomright' });
+  legend.onAdd = function () { return L.DomUtil.create('div', 'stamp legend'); };
+  legend.addTo(map);
+
+  // Home location
+  L.circleMarker([lat, lon], {
+    radius: 6, color: '#ffffff', weight: 2, fillColor: '#E8710A', fillOpacity: 1
+  }).addTo(map);
+
+  // Time of the data and any problems, top right
+  const stamp = L.control({ position: 'topright' });
+  stamp.onAdd = function () { return L.DomUtil.create('div', 'stamp'); };
+  stamp.addTo(map);
+
+  function clock(ms) {
+    return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  }
+  function showStatus() {
+    const box = stamp.getContainer();
+    box.textContent = current.status || 'Loading…';
+    box.classList.toggle('forecast', current === radar && !!radar.forecast);
+  }
+
+  // ---- Choosing a layer -----------------------------------------------------------------
+  let current, lastRefresh;
+  function refresh() {
+    lastRefresh = Date.now();
+    current.refresh();
+  }
+  function show(layer) {
+    if (layer !== radar) radar.stop();
+    current = layer;
+    legend.getContainer().innerHTML = layer === radar ? radarLegend() : modelLegend();
+    showStatus();
+    refresh();
+  }
+
+  // Remember the choice, for places without radar
+  let saved = null;
+  try { saved = localStorage.getItem('layer'); } catch (e) { /* storage is off: use the default */ }
+  const first = saved === 'model' ? model : radar;
+  first.addTo(map);
+  L.control.layers(
+    { 'Radar': radar, 'OpenWeather model': model }, null,
+    { position: 'topright', collapsed: false, autoZIndex: false }
+  ).addTo(map);
+  show(first);
+  map.on('baselayerchange', function (e) {
+    try { localStorage.setItem('layer', e.layer === model ? 'model' : 'radar'); } catch (err) { /* not saved */ }
+    show(e.layer);
+  });
+
+  // Get fresh data every 10 minutes while the screen is open
+  const REFRESH_MS = 10 * 60 * 1000;
+  setInterval(refresh, REFRESH_MS);
+
+  // Timers stop while the screen is in the background, so catch up when it's shown again
+  document.addEventListener('visibilitychange', function () {
+    if (!document.hidden && Date.now() - lastRefresh >= REFRESH_MS) refresh();
+  });
+</script>
+</body>
+</html>

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Keeps the saved API keys and location on this phone: not in cloud backups,
+     and not copied when setting up a new phone. -->
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="app_settings.xml" />
+    </cloud-backup>
+    <device-transfer>
+        <exclude domain="sharedpref" path="app_settings.xml" />
+    </device-transfer>
+</data-extraction-rules>
