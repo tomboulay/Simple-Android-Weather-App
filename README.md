@@ -8,6 +8,19 @@ Tapping it opens a radar map of the area.
 Data comes from OpenWeather **One Call API 4.0** (needs that subscription), plus
 OpenWeather's free 5 day / 3 hour forecast for the last day.
 
+## What it looks like
+
+**Home-screen widget**, with the White and Dark backgrounds:
+
+![Two widgets, white and dark, each with a temperature line, rain and snow bars, sunrise and sunset times, and daily highs and lows](docs/widget.png)
+
+**Radar screen**, showing current radar (left) and the forecast (right):
+
+<img src="docs/radar-now.png" width="300" alt="Radar screen with current rain in blue and snow in pink"> <img src="docs/radar-forecast.png" width="300" alt="Radar screen with a forecast of rain, snow and ice">
+
+These are browser renderings, not phone screenshots, so details such as fonts can differ. The widget
+shows made-up weather. The radar has no map behind it because no CARTO key was set.
+
 ## Install and set up
 
 1. Build the APK (see below), or download it if this repository's Releases page has one.
