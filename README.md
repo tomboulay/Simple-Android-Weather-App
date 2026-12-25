@@ -3,10 +3,12 @@
 A home-screen widget for **Android 17 or newer** (API 37) with a 3-day forecast chart: a temperature line (left axis),
 precipitation bars (right axis, inches per hour; rain blue, snow pink), a "Now" line with the current
 temperature, sunrise/sunset lines with their times, and each day's high and low.
-Tapping it opens a radar map of the area.
+Active National Weather Service alerts (US only) show as red blocks behind the chart.
+Tapping it opens a radar map of the area, with current warnings and watches across the top.
 
 Data comes from OpenWeather **One Call API 4.0** (needs that subscription), plus
-OpenWeather's free 5 day / 3 hour forecast for the last day.
+OpenWeather's free 5 day / 3 hour forecast for the last day. Alerts come from the US National
+Weather Service (NWS), which is free and needs no key.
 
 ## What it looks like
 
@@ -20,7 +22,7 @@ OpenWeather's free 5 day / 3 hour forecast for the last day.
 
 These are browser renderings, not phone screenshots, so details such as fonts can differ. The widget
 shows made-up weather. The radar shows real data for the app's default location, with a CARTO key
-set for the map behind it.
+set for the map behind it. They were made before weather alerts were added, so they don't show any.
 
 ## Install and set up
 
@@ -43,8 +45,9 @@ To change the settings later, tap the widget and then **Settings**.
 
 The keys and location are kept in the app's private storage on the phone and left out of
 backups. The app has no server, ads or analytics. It sends your OpenWeather key and location
-to OpenWeather. The radar screen also asks RainViewer, Iowa State University (radar forecast), CARTO
-and OpenWeather for map tiles of the area shown. Only CARTO and OpenWeather get a key: their own.
+to OpenWeather, and the location to the US National Weather Service for alerts. The radar screen
+also asks RainViewer, Iowa State University (radar forecast), CARTO and OpenWeather for map tiles
+of the area shown. Only CARTO and OpenWeather get a key: their own.
 
 ## Build
 
@@ -71,6 +74,8 @@ The app is in `weather-widget/`, with its code in `app/src/main/java/com/example
 | `AppSettings.kt` | API keys and location: saving, loading and checking |
 | `SettingsActivity.kt` | Screen for entering the API keys and location |
 | `OpenWeatherClient.kt` | One Call 4.0 hourly and daily timelines, plus the 3-hour forecast |
+| `AlertsClient.kt` | Active National Weather Service alerts for the location |
+| `RadarAlerts.kt` | Picks the warnings and watches for the radar screen's banner |
 | `Forecast.kt` | Data model and saving to widget state |
 | `WeatherWorker.kt` | Hourly fetch and redraw with WorkManager |
 | `ApiUsage.kt` | Counts each day's requests per service, shown at the bottom of Settings |
@@ -88,6 +93,7 @@ The app is in `weather-widget/`, with its code in `app/src/main/java/com/example
 | Next 48 hours | One Call 4.0 `timeline/1h` (forecast) | 1 hour |
 | Hours 48-72 | `data/2.5/forecast` (5 day / 3 hour) | 3 hours |
 | Sunrise / sunset, daily high / low | One Call 4.0 `timeline/1day` | daily |
+| Red alert blocks | NWS `api.weather.gov/alerts/active` (free, no key) | hourly |
 
 One Call 4.0's hourly forecast stops at 48 hours, which is why the last day uses
 the 3-hour forecast. Its precipitation bars are wider.
@@ -98,8 +104,25 @@ The hourly timeline returns up to 20 records per call, and each page is billed a
 call. Each hourly run makes about 6 calls (4 hourly pages, 1 daily, 1 three-hour),
 so about 144 calls a day, well within the 1,000 free calls a day.
 
+Alerts add one free NWS call per hourly run, plus one each time the radar screen is shown and every
+10 minutes while it stays open.
+
 The bottom of the settings screen shows today's calls to each service. The counts are kept on the
 phone and reset at midnight in its time zone, so they can differ from the provider's own totals.
+
+## Weather alerts
+
+- **Widget:** a red block runs from each alert's start to its end, with its name if there's room.
+  Warnings are darkest, watches lighter, and advisories and statements lightest. An alert with
+  no end time runs to the right edge and its name ends with "→".
+- **Radar screen:** a banner lists the warnings (red) and watches (amber) in effect right now. It
+  updates when the screen opens and every 10 minutes, and uses the widget's saved alerts when offline.
+- **Don't rely on it for urgent warnings:** the widget updates every 60 minutes, so a short warning,
+  such as for a tornado, can show up late or not at all. Keep the phone's emergency alerts on.
+- **Coverage:** the US only. Elsewhere, no alerts are shown.
+- **If you publish your own version:** NWS asks apps to identify themselves with a way to contact
+  the developer. Set it in `Config.NWS_USER_AGENT`.
+- **Tests:** `./gradlew testDebugUnitTest` checks how alerts are read and which ones the banner shows.
 
 ## Background settings
 
@@ -155,7 +178,7 @@ and choose the settings (pencil) option. The name of that option depends on your
 
 Weather data by [OpenWeather](https://openweathermap.org/). Radar by [RainViewer](https://www.rainviewer.com/).
 Radar forecast from NOAA's HRRR model, by the [Iowa Environmental Mesonet](https://mesonet.agron.iastate.edu/)
-of Iowa State University. Map © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+of Iowa State University. Alerts by the [National Weather Service](https://www.weather.gov/). Map © [OpenStreetMap](https://www.openstreetmap.org/copyright)
 contributors, © [CARTO](https://carto.com/attributions). The radar page uses
 [Leaflet](https://leafletjs.com/), under the BSD 2-Clause license in
 `weather-widget/app/src/main/assets/leaflet/LICENSE`.

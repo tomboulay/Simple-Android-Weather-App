@@ -63,4 +63,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.11.1")
     implementation(platform("androidx.compose:compose-bom:2026.12.00"))
     implementation("androidx.compose.material3:material3")
+
+    // Unit tests (./gradlew testDebugUnitTest). Android's own org.json is only a stub
+    // in local tests, so the real library is added for them.
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.json:json:20261213")
 }

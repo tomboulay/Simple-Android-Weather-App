@@ -1,0 +1,110 @@
+{
+ "type": "FeatureCollection",
+ "features": [
+  {
+   "type": "Feature",
+   "properties": {
+    "areaDesc": "Lee, GA",
+    "effective": "2026-12-25T10:19:00-05:00",
+    "onset": "2026-12-25T10:19:00-05:00",
+    "expires": "2026-12-26T01:00:00-05:00",
+    "ends": "2026-12-26T13:00:00-05:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "severity": "Severe",
+    "event": "Flood Warning",
+    "headline": "Flood Warning issued December 25 at 10:19AM EST until December 26 at 1:00PM EST by NWS Tallahassee FL"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "areaDesc": "Calhoun, FL",
+    "effective": "2026-12-25T10:22:00-05:00",
+    "onset": "2026-12-25T10:22:00-05:00",
+    "expires": "2026-12-25T22:30:00-05:00",
+    "ends": null,
+    "status": "Actual",
+    "messageType": "Update",
+    "severity": "Severe",
+    "event": "Flood Warning",
+    "headline": "Flood Warning issued December 25 at 10:22AM EST by NWS Tallahassee FL"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "areaDesc": "Montgomery",
+    "effective": "2026-12-25T15:15:41+00:00",
+    "onset": null,
+    "expires": "2026-12-25T15:25:41+00:00",
+    "ends": null,
+    "status": "Test",
+    "messageType": "Alert",
+    "severity": "Unknown",
+    "event": "Test Message",
+    "headline": null
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "areaDesc": "Another zone",
+    "effective": "2026-12-25T10:19:00-05:00",
+    "onset": "2026-12-25T10:19:00-05:00",
+    "expires": "2026-12-26T01:00:00-05:00",
+    "ends": "2026-12-26T13:00:00-05:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "severity": "Severe",
+    "event": "Flood Warning",
+    "headline": "Flood Warning issued December 25 at 10:19AM EST until December 26 at 1:00PM EST by NWS Tallahassee FL"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "areaDesc": "Lake Michigan Michigan City IN to St. Joseph MI 5 NM offshore to mid-line of lake.; Lake Michigan from Seul Choix Point to Rock Island Passage 5NM offshore to Mid Lake; Lake Michigan South of a line from Seul Choix Point to the Mackinac Bridge and North of a line from Charlevoix MI to South Fox Island 5NM offshore; Lake Michigan from Charlevoix to Point Betsie MI 5NM Offshore to mid lake; Lake Michigan from Point Betsie to Manistee MI 5NM offshore to Mid Lake; Lake Michigan from Rock Island Passage to Sturgeon Bay WI 5NM offshore to mid lake; Lake Michigan from Sturgeon Bay to Two Rivers WI 5NM offshore to Mid Lake; Lake Michigan from Two Rivers to Sheboygan WI 5NM offshore to Mid Lake; Lake Michigan from Sheboygan to Port Washington WI 5NM offshore to Mid Lake; Lake Michigan from Port Washington to North Point Light WI 5NM offshore to Mid Lake; Lake Michigan from North Point Light to Wind Point WI 5NM offshore to Mid Lake; Lake Michigan from Wind Point WI to Winthrop Harbor IL 5NM offshore to Mid Lake; Lake Michigan from Winthrop Harbor to Wilmette Harbor IL 5NM offshore to Mid Lake; Lake Michigan from Wilmette Harbor to Michigan City in 5NM offshore to Mid Lake; Lake Michigan from Pentwater to Manistee MI 5NM offshore to Mid Lake; Lake Michigan from Whitehall to Pentwater MI 5NM offshore to Mid Lake; Lake Michigan from Grand Haven to Whitehall MI 5NM offshore to Mid Lake; Lake Michigan from Holland to Grand Haven MI 5NM offshore to Mid Lake; Lake Michigan from South Haven to Holland MI 5NM offshore to Mid lake; Lake Michigan from St Joseph to South Haven MI 5NM offshore to Mid Lake",
+    "effective": "2026-12-25T09:18:00-06:00",
+    "onset": "2026-12-25T19:00:00-06:00",
+    "expires": "2026-12-25T17:30:00-06:00",
+    "ends": "2026-12-26T02:00:00-06:00",
+    "status": "Test",
+    "messageType": "Alert",
+    "severity": "Moderate",
+    "event": "Gale Warning",
+    "headline": "Gale Warning issued December 25 at 9:18AM CST until December 26 at 2:00AM CST by NWS Milwaukee/Sullivan WI"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "areaDesc": "Sheboygan to Port Washington WI; Port Washington to North Point Light WI; North Point Light to Wind Point WI; Wind Point WI to Winthrop Harbor IL",
+    "effective": "2026-12-25T09:18:00-06:00",
+    "onset": "2026-12-25T09:18:00-06:00",
+    "expires": "2026-12-25T17:30:00-06:00",
+    "ends": "2026-12-26T03:00:00-06:00",
+    "status": "Actual",
+    "messageType": "Cancel",
+    "severity": "Minor",
+    "event": "Small Craft Advisory",
+    "headline": "Small Craft Advisory issued December 25 at 9:18AM CST until December 26 at 3:00AM CST by NWS Milwaukee/Sullivan WI"
+   }
+  },
+  {
+   "type": "Feature",
+   "properties": {
+    "areaDesc": "Lee, GA",
+    "effective": "2026-12-25T08:00:00-05:00",
+    "onset": null,
+    "expires": "2026-12-26T01:00:00-05:00",
+    "ends": "2026-12-25T23:00:00-05:00",
+    "status": "Actual",
+    "messageType": "Update",
+    "severity": "Moderate",
+    "event": "Winter Weather Advisory",
+    "headline": "Flood Warning issued December 25 at 10:19AM EST until December 26 at 1:00PM EST by NWS Tallahassee FL"
+   }
+  }
+ ]
+}

@@ -29,6 +29,8 @@ import kotlin.math.sqrt
  *  - dashed "Now" line, labeled with the current temperature
  *  - sunrise (gold) and sunset (violet) lines, marked with ▲ / ▼ and the time above the plot
  *  - day names along the x-axis with each day's high / low below, and divider lines at midnight
+ *  - red blocks behind everything for active National Weather Service alerts,
+ *    spanning each alert's time, with its name at the top
  *
  * The x-axis is a fixed time window: PAST_HOURS before now to AHEAD_HOURS after,
  * so the "Now" line always sits in the same place and the data scrolls past it.
@@ -40,6 +42,7 @@ object ForecastChart {
     private val SNOW_COLOR = Color.parseColor("#E52592")   // pink, as on most radar maps
     private val SUNRISE_COLOR = Color.parseColor("#F9AB00")
     private val SUNSET_COLOR = Color.parseColor("#7B61FF")
+    private val ALERT_COLOR = Color.parseColor("#D93025")
 
     private const val HOUR = 3600L
 
@@ -139,6 +142,51 @@ object ForecastChart {
 
         fun yT(t: Float) = plotB - plotH * (t - tMin) / (tMax - tMin)
         fun yP(p: Float) = plotB - plotH * (p / pMax)
+
+        // NWS alert blocks: drawn first, so every line and bar sits on top of them.
+        // Warnings are the darkest red, watches lighter, advisories lightest.
+        val alerts = forecast.alerts.filter { (it.end ?: Long.MAX_VALUE) > t0 && it.start < t1 }
+        if (alerts.isNotEmpty()) {
+            canvas.save()
+            canvas.clipRect(plotL, plotT, plotR, plotB)
+            val block = Paint().apply { color = ALERT_COLOR }
+            val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                textSize = 8.5f * d
+                color = when {
+                    // The launcher may switch the background between light and dark: suits both
+                    separateInk -> ALERT_COLOR
+                    darkInk -> Color.parseColor("#A50E0E")
+                    else -> Color.parseColor("#F6AEA9")
+                }
+                if (textShadow) setShadowLayer(2f * d, 0f, 0f,
+                    if (darkInk) Color.argb(200, 255, 255, 255) else Color.argb(200, 0, 0, 0))
+            }
+            // Lightest first, so a warning inside a watch stays visible
+            val rowEnds = FloatArray(2) { Float.NEGATIVE_INFINITY }
+            alerts.sortedByDescending { it.level.ordinal }.forEach { a ->
+                val l = x(maxOf(a.start, t0))
+                val r = x(minOf(a.end ?: t1, t1))   // no end time: runs to the right edge
+                block.alpha = when (a.level) {
+                    WeatherAlert.Level.WARNING -> 80
+                    WeatherAlert.Level.WATCH -> 55
+                    WeatherAlert.Level.ADVISORY -> 35
+                }
+                canvas.drawRect(l, plotT, r, plotB, block)
+
+                // Name inside the block's top-left, if it fits; up to 2 rows when blocks overlap
+                val text = if (a.end == null) "${a.event} →" else a.event
+                val tx = l + 3 * d
+                val tw = label.measureText(text)
+                if (tx + tw <= r - 2 * d) {
+                    val row = rowEnds.indexOfFirst { it < tx }
+                    if (row >= 0) {
+                        canvas.drawText(text, tx, plotT + (row + 1) * 10 * d, label)
+                        rowEnds[row] = tx + tw + 4 * d
+                    }
+                }
+            }
+            canvas.restore()
+        }
 
         // Gridlines: 3 horizontal, plus a stronger vertical line at each midnight
         val grid = Paint().apply { color = ink; alpha = 40; strokeWidth = 1 * d }
@@ -341,12 +389,21 @@ object ForecastChart {
         val rain = total { it.rainInPerHr }
         val snow = total { it.snowInPerHr }
         val current = tempAt(forecast.points, nowSec)?.let { "Now ${it.roundToInt()} degrees. " }.orEmpty()
-        return current + "3-day forecast: temperature %d to %d degrees, rain %.2f inches, snow %.2f inches of water".format(
+        val summary = current + "3-day forecast: temperature %d to %d degrees, rain %.2f inches, snow %.2f inches of water".format(
             ahead.minOf { it.tempF }.roundToInt(),
             ahead.maxOf { it.tempF }.roundToInt(),
             rain,
             snow
         )
+        val alerts = forecast.alerts.filter { it.end == null || it.end > nowSec }
+        if (alerts.isEmpty()) return summary
+        val fmt = DateTimeFormatter.ofPattern("EEE h a", Locale.getDefault())
+        fun at(t: Long) = Instant.ofEpochSecond(t).atZone(ZoneId.systemDefault()).format(fmt)
+        return summary + ". Alerts: " + alerts.joinToString("; ") { a ->
+            val from = if (a.start <= nowSec) "now" else "from ${at(a.start)}"
+            val until = a.end?.let { "until ${at(it)}" } ?: "until further notice"
+            "${a.event} $from $until"
+        }
     }
 
     private fun daysCovering(t0: Long, t1: Long, zone: ZoneId): List<LocalDate> {

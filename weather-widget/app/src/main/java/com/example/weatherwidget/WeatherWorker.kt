@@ -30,8 +30,9 @@ import java.util.concurrent.TimeUnit
  * while the phone is offline. If its fetch fails, it queues a one-off run that does wait
  * for a connection.
  *
- * API calls per run: about 4 for the hourly timeline (20 hours per call),
+ * OpenWeather calls per run: about 4 for the hourly timeline (20 hours per call),
  * 1 for the daily data (sunrise, sunset, low, high) and 1 for the 3-hour forecast. That's about 144 a day.
+ * Plus 1 call to the National Weather Service for alerts (free, no key).
  */
 class WeatherWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx, params) {
 
@@ -47,6 +48,21 @@ class WeatherWorker(ctx: Context, params: WorkerParameters) : CoroutineWorker(ct
         val client = OpenWeatherClient(settings.owmKey, settings.place) { url ->
             ApiUsage.count(applicationContext, url)
         }
+
+        // Alerts don't depend on OpenWeather, so they're saved even if the forecast fails.
+        // Optional; without new ones, the last ones are kept until they end.
+        val alerts = safely {
+            AlertsClient.fetch(settings.place, now) { url -> ApiUsage.count(applicationContext, url) }
+        }
+        GlanceAppWidgetManager(applicationContext)
+            .getGlanceIds(WeatherWidget::class.java)
+            .forEach { id ->
+                updateAppWidgetState(applicationContext, id) { prefs ->
+                    val current = (alerts ?: Forecast.readAlerts(prefs)).filter { it.end == null || it.end > now }
+                    Forecast.writeAlerts(prefs, current)
+                }
+            }
+
         val hourly = try {
             client.hourly(windowStart - HOUR, now + 48 * HOUR)
         } catch (e: OpenWeatherClient.HttpException) {

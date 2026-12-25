@@ -4,6 +4,9 @@ import androidx.datastore.preferences.core.MutablePreferences
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
 
 /**
  * One data point on the chart.
@@ -58,11 +61,34 @@ enum class FetchError(val message: String) {
     }
 }
 
+/**
+ * An active National Weather Service alert, as a span of time on the chart.
+ * [end] is null when the NWS gives no end time ("until further notice").
+ */
+data class WeatherAlert(
+    val event: String,       // e.g. "Winter Storm Warning"
+    val severity: String,    // Extreme, Severe, Moderate, Minor or Unknown
+    val start: Long,         // epoch seconds
+    val end: Long?,
+) {
+    enum class Level { WARNING, WATCH, ADVISORY }
+
+    /** Warnings (and emergencies) are drawn darkest, watches lighter, everything else lightest. */
+    val level: Level
+        get() = when {
+            event.endsWith("Warning") || event.endsWith("Emergency") -> Level.WARNING
+            event.endsWith("Watch") -> Level.WATCH
+            else -> Level.ADVISORY
+        }
+}
+
 data class Forecast(
     val points: List<ForecastPoint>,
     val sunEvents: List<SunEvent>,
     val dayTemps: List<DayTemps>,
     val fetchedAt: Long,
+    /** Saved with [writeAlerts], not [writeTo]. */
+    val alerts: List<WeatherAlert> = emptyList(),
 ) {
 
     /** A short warning to show above the chart when the data is old or the key stopped working. */
@@ -105,12 +131,47 @@ data class Forecast(
         private val SUN = stringPreferencesKey("sun_events")
         private val DAY_TEMPS = stringPreferencesKey("day_temps")
         private val FETCHED_AT = longPreferencesKey("fetched_at")
+        private val ALERTS = stringPreferencesKey("nws_alerts")
 
         fun clear(prefs: MutablePreferences) {
             prefs.remove(POINTS)
             prefs.remove(SUN)
             prefs.remove(DAY_TEMPS)
             prefs.remove(FETCHED_AT)
+            prefs.remove(ALERTS)
+        }
+
+        /**
+         * Alerts are saved separately from the forecast, so they can be updated
+         * even when the OpenWeather fetch fails. Saved as JSON because event names
+         * can contain any characters.
+         */
+        fun writeAlerts(prefs: MutablePreferences, alerts: List<WeatherAlert>) {
+            val arr = JSONArray()
+            alerts.forEach { a ->
+                arr.put(JSONObject().apply {
+                    put("event", a.event)
+                    put("severity", a.severity)
+                    put("start", a.start)
+                    if (a.end != null) put("end", a.end)
+                })
+            }
+            prefs[ALERTS] = arr.toString()
+        }
+
+        fun readAlerts(prefs: Preferences): List<WeatherAlert> = try {
+            val arr = JSONArray(prefs[ALERTS] ?: "[]")
+            (0 until arr.length()).map { i ->
+                val o = arr.getJSONObject(i)
+                WeatherAlert(
+                    event = o.getString("event"),
+                    severity = o.optString("severity", "Unknown"),
+                    start = o.getLong("start"),
+                    end = if (o.has("end")) o.getLong("end") else null,
+                )
+            }
+        } catch (e: JSONException) {
+            emptyList()
         }
 
         fun from(prefs: Preferences): Forecast? {
@@ -143,7 +204,7 @@ data class Forecast(
                     highF = p[2].toFloatOrNull() ?: return@mapNotNull null,
                 )
             }
-            return Forecast(points, sun, dayTemps, prefs[FETCHED_AT] ?: 0L)
+            return Forecast(points, sun, dayTemps, prefs[FETCHED_AT] ?: 0L, readAlerts(prefs))
         }
     }
 }

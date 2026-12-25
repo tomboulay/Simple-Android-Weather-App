@@ -17,7 +17,8 @@ object ApiUsage {
         OWM_TILES("OpenWeather map tiles"),
         CARTO("CARTO base map tiles"),
         RAINVIEWER("RainViewer radar"),
-        IOWA_STATE("Iowa State radar forecast");
+        IOWA_STATE("Iowa State radar forecast"),
+        NWS("National Weather Service alerts");
 
         companion object {
             /** The service a URL belongs to, or null if it isn't one of them. */
@@ -31,6 +32,7 @@ object ApiUsage {
                     isAt("cartocdn.com") -> CARTO
                     isAt("rainviewer.com") -> RAINVIEWER
                     host == "mesonet.agron.iastate.edu" -> IOWA_STATE
+                    host == "api.weather.gov" -> NWS
                     else -> null
                 }
             }
