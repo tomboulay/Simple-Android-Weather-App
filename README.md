@@ -26,8 +26,8 @@ set for the map behind it. They were made before weather alerts were added, so t
 
 ## Install and set up
 
-1. Build the APK (see below), or download it if this repository's Releases page has one.
-   Copy it to the phone, open it, and allow the install when asked.
+1. Build the app from the source code (see [Build](#build)); this repository doesn't provide an APK.
+   Copy the APK you built to the phone, open it, and allow the install when asked.
 2. Open the **Weather Widget** app and fill in the settings:
    - **OpenWeather API key** (required), from https://home.openweathermap.org/api_keys.
      Its account needs the One Call API 4.0 subscription, which asks for a payment card.
